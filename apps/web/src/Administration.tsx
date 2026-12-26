@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { PermissionInspector } from './PermissionInspector.js';
 import type { Action, Agent, Task } from '../../../packages/core/src/types.js';
+import { WorkspaceApiError } from '../../../packages/sdk/src/index.js';
 import {
   Dialog,
   Empty,
@@ -14,7 +15,32 @@ import {
 export function Agents() {
   const { data, pages, client, wid, run, busy } = useConsole();
   const [creating, setCreating] = useState(false);
-  const [credential, setCredential] = useState<{ name: string; token: string } | null>(null);
+  const [credential, setCredential] = useState<{ agent: Agent; token: string } | null>(null);
+  const [rotation, setRotation] = useState<{ agent: Agent; failed?: boolean } | null>(null);
+
+  function closeRotation() {
+    setRotation(null);
+    if (rotation?.failed) void run(async () => {});
+  }
+  async function rotateToken(agent: Agent) {
+    try {
+      const result = await client.rotateAgentToken(wid, agent.id, agent.tokenVersion);
+      setRotation(null);
+      setCredential(result);
+    } catch (error) {
+      setRotation({ agent, failed: true });
+      if (error instanceof WorkspaceApiError && error.status < 500) {
+        if (error.code === 'TOKEN_VERSION_CONFLICT')
+          throw new Error(
+            'This token was already rotated. Refresh agents to check the current version.',
+          );
+        throw error;
+      }
+      throw new Error(
+        'The token may have changed. Refresh agents and compare the version before rotating again. A lost token cannot be recovered.',
+      );
+    }
+  }
   return (
     <>
       <div className="section-toolbar">
@@ -46,6 +72,7 @@ export function Agents() {
                 <td>{agent.provider}</td>
                 <td>
                   <Status value={agent.revokedAt ? 'revoked' : 'active'} />
+                  <small className="table-sub">Token v{agent.tokenVersion}</small>
                 </td>
                 <td>
                   {
@@ -59,6 +86,13 @@ export function Agents() {
                   loaded grants
                 </td>
                 <td>
+                  <button
+                    className="quiet"
+                    disabled={busy || Boolean(agent.revokedAt)}
+                    onClick={() => setRotation({ agent })}
+                  >
+                    Rotate token
+                  </button>
                   <button
                     className="quiet danger"
                     disabled={busy || Boolean(agent.revokedAt)}
@@ -94,7 +128,7 @@ export function Agents() {
         </Empty>
       )}
       {creating && (
-        <Dialog title="Register agent" onClose={() => setCreating(false)}>
+        <Dialog title="Register agent" locked={busy} onClose={() => setCreating(false)}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -106,7 +140,7 @@ export function Agents() {
                   { name: f.get('name'), domain: f.get('domain'), provider: f.get('provider') },
                 );
                 setCreating(false);
-                setCredential({ name: result.agent.name, token: result.token });
+                setCredential(result);
               });
             }}
           >
@@ -126,14 +160,46 @@ export function Agents() {
           </form>
         </Dialog>
       )}
+      {rotation && (
+        <Dialog title="Rotate token" locked={busy} onClose={closeRotation}>
+          <p>
+            <strong>{rotation.agent.name}</strong> · Token v{rotation.agent.tokenVersion}
+            <code className="table-sub">{rotation.agent.id}</code>
+          </p>
+          {!rotation.failed && (
+            <p>
+              The current token will stop working immediately. Update each connected tool with the
+              new token. Grants, tasks, and proposals stay with this agent.
+            </p>
+          )}
+          <div className="form-actions">
+            {rotation.failed ? (
+              <button onClick={closeRotation}>Refresh agents</button>
+            ) : (
+              <button disabled={busy} onClick={() => void run(() => rotateToken(rotation.agent))}>
+                {busy ? 'Rotating token…' : 'Rotate token'}
+              </button>
+            )}
+          </div>
+        </Dialog>
+      )}
       {credential && (
-        <Dialog title={`Token for ${credential.name}`} onClose={() => setCredential(null)}>
+        <Dialog title={`Token for ${credential.agent.name}`} onClose={() => setCredential(null)}>
+          <p>
+            Token v{credential.agent.tokenVersion} · <code>{credential.agent.id}</code>
+          </p>
           <p>
             This token is shown once. Save it in your agent's secret storage. The server stores only
             its digest.
           </p>
           <Field label="Agent token">
-            <textarea readOnly rows={3} value={credential.token} />
+            <textarea
+              readOnly
+              spellCheck={false}
+              autoComplete="off"
+              rows={3}
+              value={credential.token}
+            />
           </Field>
           <div className="form-actions">
             <button onClick={() => setCredential(null)}>I have saved this token</button>

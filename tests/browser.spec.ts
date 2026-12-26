@@ -199,6 +199,123 @@ async function accessFixture(request: APIRequestContext) {
   ).json();
   return { workspace, identity, deny };
 }
+
+async function openAgentTokens(page: import('@playwright/test').Page, request: APIRequestContext) {
+  const { workspace, identity } = await accessFixture(request);
+  await page.goto('/');
+  await page.getByLabel('Operator token').fill(token);
+  await page.getByRole('button', { name: 'Connect workspace' }).click();
+  await page.getByLabel('Active workspace').selectOption(workspace.id);
+  await page.getByRole('button', { name: 'Agents', exact: true }).click();
+  const row = page.getByRole('row').filter({ hasText: identity.agent.name });
+  const rotate = row.getByRole('button', { name: 'Rotate token' });
+  await expect(rotate).toBeEnabled();
+  const agentUrl = new URL(`/v1/workspaces/${workspace.id}/agents/${identity.agent.id}`, page.url())
+    .href;
+  const dialog = page.getByRole('dialog', { name: 'Rotate token', exact: true });
+  return {
+    identity,
+    row,
+    rotate,
+    agentUrl,
+    dialog,
+    confirm: dialog.getByRole('button', { name: 'Rotate token' }),
+  };
+}
+
+test('token rotation confirms the identity, guards the in-flight request and reveals the replacement once', async ({
+  page,
+  request,
+}) => {
+  const { identity, row, rotate, agentUrl, dialog, confirm } = await openAgentTokens(page, request);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`${agentUrl}/rotate-token`, async (route) => {
+    const response = await route.fetch();
+    await pending;
+    await route.fulfill({ response });
+  });
+  await rotate.click();
+  await expect(dialog).toContainText(identity.agent.name);
+  await expect(dialog).toContainText(identity.agent.id);
+  await expect(dialog).toContainText('immediately');
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await rotate.click();
+  const started = page.waitForRequest(`${agentUrl}/rotate-token`);
+  await confirm.click();
+  expect((await started).postDataJSON()).toEqual({ expectedTokenVersion: 1 });
+  await page.keyboard.press('Escape');
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: /Rotating token/ })).toBeDisabled();
+  release();
+  const secret = page.getByRole('textbox', { name: 'Agent token', exact: true });
+  await expect(secret).toBeVisible();
+  const replacement = await secret.inputValue();
+  const me = (value: string) =>
+    request.get('http://127.0.0.1:17310/v1/me', {
+      headers: { Authorization: `Bearer ${value}` },
+    });
+  expect((await me(identity.token)).status()).toBe(401);
+  expect((await (await me(replacement)).json()).id).toBe(identity.agent.id);
+  await page.getByRole('button', { name: 'I have saved this token' }).click();
+  await expect(row).toContainText('Token v2');
+  await expect(secret).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      (value) => JSON.stringify([localStorage, sessionStorage]).includes(value),
+      replacement,
+    ),
+  ).toBe(false);
+  page.once('dialog', (prompt) => prompt.accept());
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await expect(row).toContainText('revoked');
+  await expect(rotate).toBeDisabled();
+});
+
+test('token rotation rejects a stale confirmation and allows a fresh inspection', async ({
+  page,
+  request,
+}) => {
+  const { row, rotate, agentUrl, dialog, confirm } = await openAgentTokens(page, request);
+  await rotate.click();
+  const changed = await request.post(`${agentUrl}/rotate-token`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { expectedTokenVersion: 1 },
+  });
+  expect(changed.ok()).toBe(true);
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toContainText('already rotated');
+  await expect(confirm).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Refresh agents' }).click();
+  await expect(row).toContainText('Token v2');
+  await rotate.click();
+  await expect(dialog).toContainText('Token v2');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+});
+
+test('token rotation recovers from a lost response without repeating the mutation', async ({
+  page,
+  request,
+}) => {
+  const { row, rotate, agentUrl, dialog, confirm } = await openAgentTokens(page, request);
+  let calls = 0;
+  await page.route(`${agentUrl}/rotate-token`, async (route) => {
+    calls++;
+    await route.fetch();
+    await route.abort();
+  });
+  await rotate.click();
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toContainText('may have changed');
+  await dialog.getByRole('button', { name: 'Refresh agents' }).click();
+  await expect(row).toContainText('Token v2');
+  await expect(page.getByRole('textbox', { name: 'Agent token', exact: true })).toHaveCount(0);
+  expect(calls).toBe(1);
+});
+
 test('permission inspector explains effective read prerequisites and explicit denies', async ({
   page,
   request,

@@ -971,6 +971,7 @@ dialog {
   width: min(720px, calc(100vw - 32px));
   max-height: 88dvh;
   overflow: auto;
+  overflow-wrap: anywhere;
   padding: 30px;
   border: 0;
   border-radius: 12px;

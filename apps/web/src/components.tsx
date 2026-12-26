@@ -64,10 +64,12 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export function Dialog({
   title,
   onClose,
+  locked = false,
   children,
 }: {
   title: string;
   onClose: () => void;
+  locked?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -76,10 +78,17 @@ export function Dialog({
     ref.current?.showModal();
   }, []);
   return (
-    <dialog ref={ref} onCancel={onClose} aria-label={title}>
+    <dialog
+      ref={ref}
+      onCancel={(event) => {
+        if (locked) event.preventDefault();
+        else onClose();
+      }}
+      aria-label={title}
+    >
       <div className="dialog-head">
         <h2>{title}</h2>
-        <button className="quiet" onClick={onClose}>
+        <button className="quiet" disabled={locked} onClick={onClose}>
           Close
         </button>
       </div>

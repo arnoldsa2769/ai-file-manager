@@ -2,6 +2,9 @@ import Database from 'better-sqlite3';
 import { chmodSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+export const agentColumns =
+  'id, workspaceId, name, domain, provider, tokenVersion, revokedAt, createdAt';
+
 export function openDatabase(path: string): Database.Database {
   if (path !== ':memory:') {
     const directory = dirname(path);
@@ -17,7 +20,7 @@ export function openDatabase(path: string): Database.Database {
   db.pragma('journal_mode = WAL');
   db.pragma('busy_timeout = 5000');
   const version = db.pragma('user_version', { simple: true }) as number;
-  if (version > 2) {
+  if (version > 3) {
     db.close();
     throw new Error('Database schema is newer than this application.');
   }
@@ -40,8 +43,8 @@ export function openDatabase(path: string): Database.Database {
       PRAGMA user_version = 1;
     `);
     })();
-  if (version < 2) {
-    try {
+  try {
+    if (version < 2)
       db.transaction(() => {
         db.exec(`
           CREATE TABLE idempotency (
@@ -60,10 +63,17 @@ export function openDatabase(path: string): Database.Database {
           PRAGMA user_version = 2;
         `);
       }).immediate();
-    } catch (error) {
-      db.close();
-      throw error;
-    }
+    if (version < 3)
+      db.transaction(() => {
+        db.exec(`
+          ALTER TABLE agents ADD COLUMN tokenVersion INTEGER NOT NULL DEFAULT 1
+            CHECK (tokenVersion BETWEEN 1 AND 9007199254740991);
+          PRAGMA user_version = 3;
+        `);
+      }).immediate();
+  } catch (error) {
+    db.close();
+    throw error;
   }
   return db;
 }

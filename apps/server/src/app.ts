@@ -212,6 +212,14 @@ export async function createApp(options: AppOptions) {
           ),
         ),
       );
+      api.post('/workspaces/:workspaceId/agents/:id/rotate-token', async (r) => {
+        const p = params(r.params);
+        const { expectedTokenVersion } = z
+          .object({ expectedTokenVersion: z.int().positive() })
+          .strict()
+          .parse(r.body);
+        return s.rotateAgentToken(r.principal, p.workspaceId, p.id, expectedTokenVersion);
+      });
       api.post('/workspaces/:workspaceId/agents/:id/revoke', async (r) => {
         const p = params(r.params);
         s.revokeAgent(r.principal, p.workspaceId, p.id);

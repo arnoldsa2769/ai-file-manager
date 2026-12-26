@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import { agentColumns } from './database.js';
 import {
   DomainError,
   type Action,
@@ -22,7 +23,7 @@ const columns: Record<Collection, { table: string; select: string }> = {
     table: 'revisions',
     select: 'id,workspaceId,path,deleted,parentId,authorId,changeSetId,createdAt',
   },
-  agents: { table: 'agents', select: 'id,workspaceId,name,domain,provider,revokedAt,createdAt' },
+  agents: { table: 'agents', select: agentColumns },
   grants: {
     table: 'grants',
     select: 'id,workspaceId,agentId,scope,actions,effect,expiresAt,revokedAt,createdAt',

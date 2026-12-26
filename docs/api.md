@@ -13,6 +13,7 @@ Paths below omit the `/v1` prefix. `:workspaceId` and `:id` are path parameters.
 | POST   | /workspaces                                               | Create workspace: `{name}`                                    |
 | GET    | /workspaces/:workspaceId/overview                         | Full operator overview, including text content                |
 | POST   | /workspaces/:workspaceId/agents                           | Create identity: `{name, domain, provider}`; token shown once |
+| POST   | /workspaces/:workspaceId/agents/:id/rotate-token          | Replace an active agent's token, operator only                |
 | POST   | /workspaces/:workspaceId/agents/:id/revoke                | Revoke identity                                               |
 | POST   | /workspaces/:workspaceId/grants                           | Create grant; operator only                                   |
 | POST   | /workspaces/:workspaceId/grants/:id/revoke                | Revoke grant                                                  |
@@ -82,6 +83,24 @@ The receipt commits atomically with the business mutation and survives service r
 
 `GET /health` is unauthenticated and returns service status/version. Static console assets are public; workspace data is not.
 
+## Agent token rotation
+
+An operator reads the agent's current `tokenVersion` from `GET /workspaces/:workspaceId/agents/page` or the workspace overview. New and upgraded agents start at version 1. An agent can read its own version through `GET /me`.
+
+Send `POST /workspaces/:workspaceId/agents/:id/rotate-token` with exactly one field, a positive safe integer.
+
+```json
+{ "expectedTokenVersion": 1 }
+```
+
+Success returns HTTP 200 with `{agent, token}`. The new `agent.tokenVersion` is one higher. The response is the only opportunity to save the replacement token. The previous token immediately fails authentication with HTTP 401.
+
+- A version mismatch returns `409 TOKEN_VERSION_CONFLICT` and leaves the current token valid. Two requests for the same version cannot both succeed.
+- The service returns `403 FORBIDDEN` if the caller is an agent or the target agent is missing, revoked, or belongs to another workspace.
+- An invalid version, extra body fields, or an `Idempotency-Key` header returns `400 INVALID_INPUT`.
+
+If the response is lost, [check the rotation outcome](operations.md#rotate-an-agent-token) before issuing another request.
+
 ## Grant input
 
 ```json
@@ -122,15 +141,15 @@ The exact revision endpoint returns one `Revision` object, not an array. Both qu
 }
 ```
 
-| HTTP status | Typical codes                                                                                  |
-| ----------- | ---------------------------------------------------------------------------------------------- |
-| 400         | INVALID_INPUT, INVALID_PATH, INVALID_CONTENT, INVALID_GRANT, INVALID_CHANGE, CONTENT_TOO_LARGE |
-| 401         | UNAUTHENTICATED                                                                                |
-| 403         | FORBIDDEN, ORIGIN_DENIED                                                                       |
-| 404         | NOT_FOUND                                                                                      |
-| 409         | INVALID_STATE, REVISION_CONFLICT, APPROVAL_MISMATCH, IDEMPOTENCY_CONFLICT                      |
-| 413         | INVALID_REQUEST for oversized HTTP bodies                                                      |
-| 500         | INTERNAL_ERROR with no internal stack/details                                                  |
+| HTTP status | Typical codes                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------- |
+| 400         | INVALID_INPUT, INVALID_PATH, INVALID_CONTENT, INVALID_GRANT, INVALID_CHANGE, CONTENT_TOO_LARGE    |
+| 401         | UNAUTHENTICATED                                                                                   |
+| 403         | FORBIDDEN, ORIGIN_DENIED                                                                          |
+| 404         | NOT_FOUND                                                                                         |
+| 409         | INVALID_STATE, REVISION_CONFLICT, APPROVAL_MISMATCH, IDEMPOTENCY_CONFLICT, TOKEN_VERSION_CONFLICT |
+| 413         | INVALID_REQUEST for oversized HTTP bodies                                                         |
+| 500         | INTERNAL_ERROR with no internal stack/details                                                     |
 
 See [retry guidance](collaboration-protocol.md) for keyed and unkeyed mutations. API shape is experimental and may change before a stable release.
 

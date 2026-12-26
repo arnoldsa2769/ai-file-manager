@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { openDatabase } from './database.js';
+import { agentColumns, openDatabase } from './database.js';
 import { actions, compilePolicy, canonicalPath } from './policy.js';
 import { idempotent } from './idempotency.js';
 import { readPage, validatePageOptions } from './pagination.js';
@@ -30,7 +30,7 @@ import {
 
 const now = () => new Date().toISOString();
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
-const agentColumns = 'id, workspaceId, name, domain, provider, revokedAt, createdAt';
+const issueToken = () => 'afm_' + randomBytes(32).toString('hex');
 type AccessPredicate = (action: Action, path: string) => boolean;
 function fail(code: string, message: string, status = 400): never {
   throw new DomainError(code, message, status);
@@ -105,7 +105,8 @@ export class WorkspaceService {
   private workspace(p: Principal, wid: string): Workspace {
     if (p.kind === 'agent') {
       if (p.workspaceId !== wid) fail('FORBIDDEN', 'Access denied.', 403);
-      this.activeAgent(wid, p.id);
+      if (this.activeAgent(wid, p.id).tokenVersion !== p.tokenVersion)
+        fail('UNAUTHENTICATED', 'The token is invalid or revoked.', 401);
     }
     return (
       this.one<Workspace>('SELECT * FROM workspaces WHERE id=?', wid) ??
@@ -124,7 +125,7 @@ export class WorkspaceService {
   private grants(wid: string, agentId: string): Grant[] {
     return this.all<Grant>('SELECT * FROM grants WHERE workspaceId=? AND agentId=?', wid, agentId);
   }
-  private access(p: Principal, wid: string): AccessPredicate {
+  private access(p: Pick<Principal, 'kind' | 'id'>, wid: string): AccessPredicate {
     if (p.kind === 'operator') return () => true;
     const grants = this.grants(wid, p.id);
     return compilePolicy(grants).allows;
@@ -171,11 +172,11 @@ export class WorkspaceService {
     };
   }
   authenticateAgent(token: string): Principal | null {
-    const agent = this.one<Agent>(
-      'SELECT * FROM agents WHERE tokenHash=? AND revokedAt IS NULL',
+    const agent = this.one<Pick<Agent, 'id' | 'workspaceId' | 'tokenVersion'>>(
+      'SELECT id, workspaceId, tokenVersion FROM agents WHERE tokenHash=? AND revokedAt IS NULL',
       hash(token),
     );
-    return agent ? { kind: 'agent', id: agent.id, workspaceId: agent.workspaceId } : null;
+    return agent ? { kind: 'agent', ...agent } : null;
   }
   createWorkspace(p: Principal, name: string): Workspace {
     this.admin(p);
@@ -201,13 +202,14 @@ export class WorkspaceService {
   ): { agent: Agent; token: string } {
     this.admin(p);
     this.workspace(p, wid);
-    const token = 'afm_' + randomBytes(32).toString('hex');
+    const token = issueToken();
     const agent: Agent = {
       id: randomUUID(),
       workspaceId: wid,
       name: text(input.name, 'Agent name', 100),
       domain: text(input.domain, 'Domain', 100),
       provider: text(input.provider, 'Provider', 100),
+      tokenVersion: 1,
       revokedAt: null,
       createdAt: now(),
     };
@@ -216,6 +218,35 @@ export class WorkspaceService {
       this.record(p, wid, 'agent.created', agent.id);
     })();
     return { agent, token };
+  }
+  rotateAgentToken(
+    p: Principal,
+    wid: string,
+    id: string,
+    expectedTokenVersion: number,
+  ): { agent: Agent; token: string } {
+    this.admin(p);
+    if (!Number.isSafeInteger(expectedTokenVersion) || expectedTokenVersion < 1)
+      fail('INVALID_INPUT', 'Provide a positive integer token version.');
+    return this.db
+      .transaction(() => {
+        this.workspace(p, wid);
+        const agent = this.activeAgent(wid, id);
+        if (agent.tokenVersion !== expectedTokenVersion)
+          fail(
+            'TOKEN_VERSION_CONFLICT',
+            'The token has changed. Refresh the agent before rotating again.',
+            409,
+          );
+        const token = issueToken();
+        const tokenVersion = agent.tokenVersion + 1;
+        this.db
+          .prepare('UPDATE agents SET tokenHash=?, tokenVersion=? WHERE workspaceId=? AND id=?')
+          .run(hash(token), tokenVersion, wid, id);
+        this.record(p, wid, 'agent.token_rotated', id, { tokenVersion });
+        return { agent: { ...agent, tokenVersion }, token };
+      })
+      .immediate();
   }
   revokeAgent(p: Principal, wid: string, id: string): void {
     this.admin(p);
@@ -330,9 +361,7 @@ export class WorkspaceService {
       ) ?? fail('NOT_FOUND', 'Revision not found for this document.', 404)
     );
   }
-  private authorizeOperations(p: Principal, wid: string, operations: Operation[]): void {
-    this.workspace(p, wid);
-    const can = this.access(p, wid);
+  private authorizeOperations(can: AccessPredicate, operations: Operation[]): void {
     for (const op of operations) {
       this.require(can, 'read', op.path);
       this.require(can, op.content === null ? 'delete' : 'write', op.path);
@@ -368,7 +397,7 @@ export class WorkspaceService {
       seen.add(op.path);
       return { path: op.path, baseRevision: op.baseRevision, content: op.content };
     });
-    this.authorizeOperations(p, wid, operations);
+    this.authorizeOperations(this.access(p, wid), operations);
     return idempotent(this.db, p, wid, key, 'propose', { title, operations }, () => {
       const change: ChangeSet = {
         id: randomUUID(),
@@ -465,11 +494,14 @@ export class WorkspaceService {
           );
           if (digest !== change.digest || digest !== change.approvedDigest)
             fail('APPROVAL_MISMATCH', 'Approved content no longer matches this change.', 409);
-          const author: Principal =
-            change.authorId === 'operator'
-              ? { kind: 'operator', id: 'operator' }
-              : { kind: 'agent', id: change.authorId, workspaceId: wid };
-          this.authorizeOperations(author, wid, change.operations);
+          // Approval follows the active author and current grants across token rotations.
+          if (change.authorId !== 'operator') {
+            const author = this.activeAgent(wid, change.authorId);
+            this.authorizeOperations(
+              this.access({ kind: 'agent', id: author.id }, wid),
+              change.operations,
+            );
+          }
           for (const op of change.operations) {
             const current = this.one<Document>(
               'SELECT * FROM documents WHERE workspaceId=? AND path=?',

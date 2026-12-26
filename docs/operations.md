@@ -23,6 +23,18 @@ Both development processes load the same root `.env`. Existing process environme
 
 The code is a development alpha even when running a compiled build. No public hosting or container deployment is supported in this release. The server intentionally binds to loopback and does not offer a public-interface configuration.
 
+## Rotate an agent token
+
+Use rotation for a trusted agent that needs a replacement credential. If you suspect compromise, **revoke the identity** and investigate its activity and outstanding proposals. Rotation preserves proposal authority.
+
+1. Pause the agent. In **Agents**, select **Rotate token**, check the name, ID, and version, then confirm. The old token stops working immediately.
+2. Save the replacement in the agent's secret store before closing the dialog. You can only see it once. Update `AFM_TOKEN` for CLI and MCP clients, restart the bridge, and recreate SDK clients with the new token.
+3. Call `GET /v1/me` with the replacement. Verify the agent ID, workspace ID, and `tokenVersion` before resuming work.
+
+If the request times out or another window rotated the token, choose **Refresh agents**. Compare the current version with the one you confirmed and check **Activity** for `agent.token_rotated`. The service cannot recover a lost token. If a replacement is still needed, start a new rotation using the current version.
+
+Rotation does not update local configuration files. For the synthetic demo, update the corresponding token in the private `data/demo-agents.json` file before running `npm run example` again.
+
 ## Backup
 
 With the service running or stopped:
@@ -41,13 +53,13 @@ Do not copy only the main database file while WAL writes may be active. Keep the
 2. Restore the backup as `workspace.db` into a new dedicated private directory. Do not reuse unrelated WAL/SHM files.
 3. Point `AFM_DATA_DIR` to that new directory and keep the intended operator configuration.
 4. Start the service, check `/health`, authenticate, and inspect document history and grants.
-5. Revoke agent credentials if the backup or secret distribution may have been exposed.
+5. Check agent credentials before reconnecting clients. Restoring a backup restores the token versions, digests, and revocations at backup time. An old token may work again. Reapply any later revocations and rotate affected active agents' tokens.
 
 Automated tests reopen a backup and verify committed content/history. They do not replace a recovery drill for your own deployment.
 
 ## Schema and upgrades
 
-The application creates schema version 2 on an empty database. Opening a version-1 database performs an additive transaction that creates the idempotency table and collection indexes, advances the version only after success, and preserves documents, revisions, identities, and grants. Unknown newer versions are rejected.
+New databases use schema 3. On startup, schema 1 first upgrades to schema 2 with the idempotency table and collection indexes. The upgrade from 2 to 3 sets `tokenVersion` to 1 for existing agents without changing token digests or revocation status. Each step runs in a transaction. The service rejects unknown newer versions.
 
 Before updating an existing installation:
 
@@ -56,7 +68,7 @@ Before updating an existing installation:
 3. Start the new service against the same private data directory. Migration runs during database opening; a failed migration must be resolved before serving requests.
 4. Check `/health`, authenticate, inspect summary counts and selected history, and confirm representative agent scopes.
 
-There is no destructive down-migration. To roll back, stop the service, preserve the schema-2 database, restore the pre-upgrade backup to a fresh private directory, and run the previous revision against that directory. Writes after the backup are not present in that restored copy. Old binaries reject schema 2 rather than silently reading an unsupported schema.
+Older binaries reject schema 3. To roll back, stop the service, preserve the upgraded database, and [restore the pre-upgrade backup](#restore) with the previous revision. The restored copy loses all later writes, including token changes and revocations.
 
 ## Logs and retention
 

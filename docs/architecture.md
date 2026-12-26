@@ -24,12 +24,12 @@ The MCP bridge exposes ten narrow tools, including exact historical revision rea
 
 ## Persistence model
 
-SQLite runs with foreign keys, WAL mode, and a busy timeout. Schema version 2 includes these entities and upgrades version 1 transactionally:
+SQLite runs with foreign keys, WAL mode, and a busy timeout. Schema 3 supports [transactional upgrades from schemas 1 and 2](operations.md#schema-and-upgrades).
 
 | Entity      | Responsibility                                                              |
 | ----------- | --------------------------------------------------------------------------- |
 | workspaces  | Local collaboration boundaries                                              |
-| agents      | Identity metadata, token digest, revocation                                 |
+| agents      | Identity metadata, current token digest and version, revocation             |
 | grants      | Scoped actions, effect, expiration, revocation                              |
 | documents   | Current materialized document heads                                         |
 | revisions   | Immutable content snapshots and predecessor links                           |
@@ -40,6 +40,8 @@ SQLite runs with foreign keys, WAL mode, and a busy timeout. Schema version 2 in
 | idempotency | Scoped key digests, request fingerprints, and successful response snapshots |
 
 List-valued operations/actions, structured activity metadata, and idempotency response snapshots are stored as JSON. Document content remains plain text. A unique workspace/path key prevents duplicate heads. Parameterized SQL handles values.
+
+[Token rotation](adrs/006-agent-token-rotation.md) checks the active workspace identity and expected version, replaces the digest, increments the version, and records `agent.token_rotated` in one transaction. The activity entry identifies the agent and new `tokenVersion`. It contains no token or digest. The service never writes the replacement secret to a retry receipt.
 
 ## Applying a change
 

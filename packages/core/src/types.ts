@@ -1,6 +1,7 @@
 export type Action = 'read' | 'write' | 'delete' | 'review';
 export type Principal =
-  { kind: 'operator'; id: 'operator' } | { kind: 'agent'; id: string; workspaceId: string };
+  | { kind: 'operator'; id: 'operator' }
+  | { kind: 'agent'; id: string; workspaceId: string; tokenVersion: number };
 export const operator: Principal = { kind: 'operator', id: 'operator' };
 export interface Workspace {
   id: string;
@@ -13,6 +14,7 @@ export interface Agent {
   name: string;
   domain: string;
   provider: string;
+  tokenVersion: number;
   revokedAt: string | null;
   createdAt: string;
 }

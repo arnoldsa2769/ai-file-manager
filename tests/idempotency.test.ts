@@ -266,7 +266,7 @@ test('schema 1 upgrades without losing existing documents or their immutable his
   t.after(() => service.close());
   const check = new Database(path);
   t.after(() => check.close());
-  assert.equal(check.pragma('user_version', { simple: true }), 2);
+  assert.equal(check.pragma('user_version', { simple: true }), 3);
   assert.equal(
     service.readDocument(operator, 'existing-workspace', '/existing.md').content,
     'Preserved content',

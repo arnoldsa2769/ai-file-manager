@@ -26,6 +26,6 @@ If a receiver lacks permission, the request fails. It can ask the operator for a
 
 ## Revocation and replacement
 
-Revoke an identity when its credentials or role should no longer be trusted. Register a new identity rather than copying an old token into a new process. Task assignment to a revoked agent remains visible to the operator and should be reassigned. Previously authored proposals cannot be applied after revocation.
+[Rotate the token](operations.md#rotate-an-agent-token) for routine replacement within the same trust context. Revoke the identity if you suspect compromise or no longer trust its role. Register a new identity for a different trust context. Task assignment to a revoked agent remains visible to the operator and should be reassigned. Previously authored proposals cannot be applied after revocation.
 
 Task-bound credentials, delegated capability narrowing, machine-enforced task deadlines, and automated model runners are roadmap items.

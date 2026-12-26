@@ -1,4 +1,5 @@
 import type {
+  Agent,
   ChangeSet,
   Document,
   Operation,
@@ -92,6 +93,13 @@ export class WorkspaceClient {
   }
   summary(wid: string) {
     return this.request<WorkspaceSummary>('GET', `${this.root(wid)}/summary`);
+  }
+  rotateAgentToken(wid: string, agentId: string, expectedTokenVersion: number) {
+    return this.request<{ agent: Agent; token: string }>(
+      'POST',
+      `${this.root(wid)}/agents/${encodeURIComponent(agentId)}/rotate-token`,
+      { expectedTokenVersion },
+    );
   }
   checkAccess(wid: string, checks: AccessCheck[], agentId?: string) {
     return this.request<AccessReport>('POST', `${this.root(wid)}/access/check`, {

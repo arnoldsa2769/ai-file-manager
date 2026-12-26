@@ -24,6 +24,20 @@ When a proposal names a base revision, call `client.revision(workspaceId, path, 
 
 Run `npm run example` after optional demo seeding to exercise two independent clients without a model key. A real framework uses the same calls around its own inference and tool selection logic.
 
+## Rotate a credential from an operator client
+
+Keep administrative code separate from the agent runtime. With an operator-authenticated `WorkspaceClient`, select the intended active agent from `operatorClient.page(workspaceId, 'agents')`. Pass the version you reviewed.
+
+```typescript
+const replacement = await operatorClient.rotateAgentToken(
+  workspaceId,
+  agent.id,
+  agent.tokenVersion,
+);
+```
+
+Store `replacement.token` directly in the agent's secret store. Avoid logging the response. Recreate the agent client and verify that `await client.me()` returns the expected agent ID, workspace ID, and token version. After a `TOKEN_VERSION_CONFLICT` or timeout, [check the current version and activity](operations.md#rotate-an-agent-token) before another rotation. The MCP bridge exposes no credential management tools.
+
 ## Bounded reads and explicit retries
 
 ```typescript

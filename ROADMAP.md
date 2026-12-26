@@ -5,7 +5,7 @@ This roadmap separates working capabilities from research directions. It makes n
 ## Foundation: implemented
 
 - [x] Local operator service and administrative web console.
-- [x] Independent agent identities with revocable tokens.
+- [x] Independent agent identities with operator-controlled token rotation and identity revocation.
 - [x] Scoped read, write, delete, and review grants with expiration and deny precedence.
 - [x] Immutable multi-document proposals, explicit approval, and atomic application.
 - [x] Optimistic revision checks, history, deletion tombstones, and restoration proposals.
@@ -14,7 +14,7 @@ This roadmap separates working capabilities from research directions. It makes n
 - [x] REST, TypeScript client, CLI, and scoped MCP stdio tools.
 - [x] Synthetic collaboration example and consistent database backups.
 - [x] Domain, transport, integration, and browser verification.
-- [x] Durable proposal/apply idempotency and schema-1 migration.
+- [x] Durable proposal/apply idempotency and automatic upgrades from schemas 1 and 2.
 - [x] Paginated metadata and activity APIs, server-side filters, and console lazy content loading.
 
 - [x] Current-policy access preflight, operator explanations, and self-only MCP inspection.
@@ -25,7 +25,7 @@ This roadmap separates working capabilities from research directions. It makes n
 - [ ] Add task-bound grants, delegated capabilities, and hypothetical policy simulation.
 - [ ] Add structured handoff provenance, cancellation, and review requirements.
 - [ ] Extend bounded reads to workspace discovery; benchmark and index large filtered workspaces.
-- [ ] Add retention, credential rotation workflows, and operator-controlled upgrade tooling beyond the schema-1 migration.
+- [ ] Add retention policies and operator-controlled upgrade tooling.
 
 ## Research: document collaboration
 

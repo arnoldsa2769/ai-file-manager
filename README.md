@@ -11,6 +11,7 @@ AI File Manager explores how independent AI tools can collaborate on documents w
 ## What it does
 
 - Give each agent a separate token, responsibility domain, and document scope.
+- [Rotate an agent token](docs/operations.md#rotate-an-agent-token) without reassigning tasks or rebuilding grants.
 - Enforce default-deny access, explicit deny rules, expiration, and revocation.
 - Explain effective access with self-only agent preflight and operator rule evidence.
 - Accept immutable multi-document proposals instead of unrestricted direct writes.
@@ -42,7 +43,7 @@ Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Read `AFM_ADMIN_TOKEN` from
 
 The optional demo creates synthetic documents, three scoped agents, one pending proposal, and a review task. Agent tokens are saved only in ignored `data/demo-agents.json`. Demo seeding is explicit and refuses to repeat against an existing demo workspace.
 
-For an existing installation, back up before starting this revision: the service upgrades SQLite schema 1 to 2 automatically. See [upgrade and rollback instructions](docs/operations.md#schema-and-upgrades).
+Back up existing installations before starting this revision. The service automatically upgrades SQLite schemas 1 and 2 to schema 3. See [upgrade and rollback instructions](docs/operations.md#schema-and-upgrades).
 
 ## Try the collaboration loop
 

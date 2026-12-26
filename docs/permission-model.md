@@ -4,7 +4,7 @@
 
 The API accepts `Authorization: Bearer <token>`. A configured operator token resolves to the local operator. Otherwise, the service hashes the token and looks for an active agent. Request bodies cannot select another principal. Agents cannot use a credential in another workspace.
 
-Agent tokens contain 256 random bits. Only digests are persisted. Revoking an agent invalidates future authentication and invalidates its pending or approved proposals at apply time.
+Agent tokens contain 256 random bits. The service stores only their digests. [Rotation](api.md#agent-token-rotation) invalidates the previous token immediately while keeping the agent ID, grants, assigned tasks, pending and approved proposals, and retry receipt scope. Current grants still govern proposal replay and application. Revoking the identity blocks future authentication and application of its outstanding proposals. Rotation cannot reactivate a revoked identity.
 
 ## Policy evaluation
 
@@ -32,7 +32,8 @@ Scopes match complete segments. `/research` covers `/research` and `/research/no
 | Add a review                                    | read and review on every affected path    |
 | Read/update an agent task                       | Assigned agent or operator                |
 | Create tasks, agents, grants, or workspaces     | Operator                                  |
-| Revoke credentials/grants; approve/reject/apply | Operator                                  |
+| Rotate agent tokens or revoke agents and grants | Operator                                  |
+| Approve, reject, or apply changes               | Operator                                  |
 
 Requiring read for a write prevents an agent from proposing edits to an unreadable document through blind revision guesses. A reviewer learns a proposal ID through a task or another explicit handoff; it cannot enumerate every proposal in the workspace.
 
